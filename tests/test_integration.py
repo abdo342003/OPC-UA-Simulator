@@ -7,6 +7,7 @@ import pytest
 import asyncio
 
 
+@pytest.mark.integration
 class TestIntegrationSimulation:
     """Integration tests for complete OPC UA system"""
 

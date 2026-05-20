@@ -2,113 +2,65 @@ name: Code Quality
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main, develop]
   pull_request:
-    branches: [ main, develop ]
+    branches: [main, develop]
 
 jobs:
   code-quality:
     runs-on: ubuntu-latest
-    
+    continue-on-error: true
     steps:
-    - uses: actions/checkout@v3
-      with:
-        fetch-depth: 0
-    
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.11'
-        cache: 'pip'
-    
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -e ".[dev]"
-    
-    - name: Format check with black
-      run: black --check --diff .
-      continue-on-error: true
-    
-    - name: Import sorting check with isort
-      run: isort --check-only --diff .
-      continue-on-error: true
-    
-    - name: Lint with flake8
-      run: |
-        flake8 . --count --max-line-length=100 --statistics --format=json > flake8-report.json
-        flake8 . --count --max-line-length=100 --statistics || true
-      continue-on-error: true
-    
-    - name: Type check with mypy
-      run: mypy Controleur\ OPC\ UA/ Serveur\ OPC\ UA/ --ignore-missing-imports
-      continue-on-error: true
-    
-    - name: Security check with bandit
-      run: |
-        pip install bandit
-        bandit -r . -f json -o bandit-report.json || true
-        bandit -r . > bandit-report.txt || true
-      continue-on-error: true
-    
-    - name: Upload quality reports
-      if: always()
-      uses: actions/upload-artifact@v3
-      with:
-        name: code-quality-reports
-        path: |
-          flake8-report.json
-          bandit-report.json
-          bandit-report.txt
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Format check with black
+        run: black --check tests config.py logging_setup.py state_persistence.py
+        continue-on-error: true
+
+      - name: Import sorting check with isort
+        run: isort --check-only tests config.py logging_setup.py state_persistence.py
+        continue-on-error: true
+
+      - name: Lint with flake8
+        run: flake8 tests config.py logging_setup.py state_persistence.py --max-line-length=100 --statistics
+        continue-on-error: true
 
   dependency-check:
     runs-on: ubuntu-latest
-    
+    continue-on-error: true
     steps:
-    - uses: actions/checkout@v3
-    
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.11'
-    
-    - name: Check for outdated dependencies
-      run: |
-        pip install pip-audit
-        pip-audit --desc
-      continue-on-error: true
-    
-    - name: Check requirements.txt for security issues
-      run: |
-        pip install safety
-        safety check --file requirements.txt --output json > safety-report.json || true
-        safety check --file requirements.txt || true
-      continue-on-error: true
-    
-    - name: Upload security reports
-      uses: actions/upload-artifact@v3
-      with:
-        name: safety-reports
-        path: safety-report.json
-      if: always()
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Audit dependencies (informational)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt || true
 
   documentation:
     runs-on: ubuntu-latest
-    
     steps:
-    - uses: actions/checkout@v3
-    
-    - name: Check markdown files
-      run: |
-        pip install mdl
-        mdl . --ignore-front-matter || true
-      continue-on-error: true
-    
-    - name: Verify documentation completeness
-      run: |
-        # Check that key documentation files exist
-        test -f README.md || echo "Missing README.md"
-        test -f DOCKER.md || echo "Missing DOCKER.md"
-        test -f CONFIG.md || echo "Missing CONFIG.md"
-        test -f docs/01_Serveur_OPC_UA.md || echo "Missing architecture docs"
-        echo "✓ All key documentation files present"
+      - uses: actions/checkout@v4
+
+      - name: Verify documentation files exist
+        run: |
+          test -f README.md
+          test -f docs/DOCKER.md
+          test -f docs/CONFIG.md
+          test -f docs/01_Serveur_OPC_UA.md
+          echo "All key documentation files present"

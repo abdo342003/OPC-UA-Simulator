@@ -10,7 +10,9 @@ readme = "README.md"
 requires-python = ">=3.8"
 license = {text = "MIT"}
 authors = [
-    {name = "OPC UA Simulation Team", email = "dev@example.com"}
+    {name = "ENNAJI Mohamed"},
+    {name = "Abdellah ERRAOUI"},
+    {name = "Hajar MAARAF"},
 ]
 keywords = [
     "opc-ua",
@@ -18,22 +20,14 @@ keywords = [
     "industrial",
     "automation",
     "scada",
-    "iot"
+    "iot",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "Intended Audience :: Manufacturing",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Topic :: System :: Monitoring",
-    "Topic :: System :: Networking",
 ]
 
 dependencies = [
@@ -60,99 +54,23 @@ dev = [
     "flake8>=6.0.0",
     "isort>=5.12.0",
     "mypy>=1.0.0",
-    "pre-commit>=3.0.0",
-]
-all = [
-    "opc-ua-simulation[test,dev]",
 ]
 
 [project.urls]
-Homepage = "https://github.com/example/opc-ua-simulation"
-Documentation = "https://github.com/example/opc-ua-simulation/wiki"
-Repository = "https://github.com/example/opc-ua-simulation.git"
-Issues = "https://github.com/example/opc-ua-simulation/issues"
+Homepage = "https://github.com/abdo342003/OPC-UA-Simulator"
+Repository = "https://github.com/abdo342003/OPC-UA-Simulator.git"
 
 [tool.setuptools]
-packages = [""]
-
-[tool.black]
-line-length = 100
-target-version = ['py38', 'py39', 'py310', 'py311']
-extend-exclude = '''
-/(
-  # directories
-  \.eggs
-  | \.git
-  | \.hg
-  | \.mypy_cache
-  | \.pytest_cache
-  | \.tox
-  | \.venv
-  | build
-  | dist
-)/
-'''
-
-[tool.isort]
-profile = "black"
-multi_line_mode = 3
-include_trailing_comma = true
-force_grid_wrap = 0
-use_parentheses = true
-ensure_newline_before_comments = true
-line_length = 100
-
-[tool.mypy]
-python_version = "3.8"
-warn_return_any = true
-warn_unused_configs = true
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-check_untyped_defs = true
-no_implicit_optional = true
-warn_redundant_casts = true
-warn_unused_ignores = true
-warn_no_return = true
-strict_equality = true
-
-[[tool.mypy.overrides]]
-module = [
-    "asyncua.*",
-    "websockets.*",
-]
-ignore_missing_imports = true
+packages = []
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
-addopts = "-v --strict-markers --tb=short"
+addopts = "-v --tb=short"
 markers = [
-    "asyncio: mark test as async",
-    "integration: mark test as integration test",
-    "unit: mark test as unit test",
-    "slow: mark test as slow",
+    "asyncio: async test",
+    "integration: integration test",
+    "unit: unit test",
+    "slow: slow test",
 ]
-
-[tool.coverage.run]
-source = ["Controleur OPC UA", "Serveur OPC UA"]
-omit = [
-    "*/tests/*",
-    "*/test_*.py",
-    "*/__init__.py",
-]
-
-[tool.coverage.report]
-exclude_lines = [
-    "pragma: no cover",
-    "def __repr__",
-    "raise AssertionError",
-    "raise NotImplementedError",
-    "if __name__ == .__main__.:",
-    "if TYPE_CHECKING:",
-]
-
-[tool.coverage.html]
-directory = "htmlcov"
