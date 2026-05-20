@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Machine CNC - Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .axis-display { font-family: 'Courier New', monospace; font-size: 1.5rem; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+    <div id="app">
+        <!-- Header -->
+        <header class="bg-gray-800 border-b border-gray-700 px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-orange-600 rounded-lg flex items-center justify-center">
+                        <i data-lucide="cpu" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold">Machine CNC</h1>
+                        <p class="text-sm text-gray-400">Contrôle et supervision</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <!-- État machine -->
+                    <span :class="getStateClass(status.values?.State)" 
+                          class="px-4 py-2 rounded-lg text-sm font-bold uppercase">
+                        {{ status.values?.State || 'Déconnecté' }}
+                    </span>
+                    <!-- Arrêt urgence -->
+                    <button @click="emergencyStop" 
+                            class="bg-red-600 hover:bg-red-700 px-6 py-2 rounded-lg font-bold text-lg transition flex items-center gap-2 border-2 border-red-400">
+                        <i data-lucide="octagon" class="w-5 h-5"></i>
+                        ARRÊT URGENCE
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <main class="p-6">
+            <!-- Connexion + Position -->
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-6">
+                <!-- Connexion -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="plug" class="w-5 h-5 text-blue-400"></i>
+                        Connexion
+                    </h2>
+                    <div class="flex gap-2">
+                        <button @click="connect" :disabled="status.connected"
+                                class="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 px-3 py-2 rounded-lg text-sm font-medium transition">
+                            Connecter
+                        </button>
+                        <button @click="disconnect" :disabled="!status.connected"
+                                class="flex-1 bg-red-600 hover:bg-red-700 disabled:bg-gray-600 px-3 py-2 rounded-lg text-sm font-medium transition">
+                            Déconnecter
+                        </button>
+                    </div>
+                    <div class="mt-4 flex items-center gap-2">
+                        <span :class="status.connected ? 'bg-green-500' : 'bg-red-500'" class="w-3 h-3 rounded-full"></span>
+                        <span class="text-sm text-gray-400">{{ status.connected ? 'Connecté' : 'Déconnecté' }}</span>
+                    </div>
+                </div>
+
+                <!-- Position X -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-red-400 font-bold">AXE X</span>
+                        <span class="text-xs text-gray-400">mm</span>
+                    </div>
+                    <div class="axis-display text-red-400 text-right">
+                        {{ formatAxis(status.values?.PositionX) }}
+                    </div>
+                    <div class="flex gap-2 mt-4">
+                        <button @click="jog('x', -10)" class="flex-1 bg-gray-700 hover:bg-gray-600 py-2 rounded">X-</button>
+                        <button @click="jog('x', 10)" class="flex-1 bg-gray-700 hover:bg-gray-600 py-2 rounded">X+</button>
+                    </div>
+                </div>
+
+                <!-- Position Y -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-green-400 font-bold">AXE Y</span>
+                        <span class="text-xs text-gray-400">mm</span>
+                    </div>
+                    <div class="axis-display text-green-400 text-right">
+                        {{ formatAxis(status.values?.PositionY) }}
+                    </div>
+                    <div class="flex gap-2 mt-4">
+                        <button @click="jog('y', -10)" class="flex-1 bg-gray-700 hover:bg-gray-600 py-2 rounded">Y-</button>
+                        <button @click="jog('y', 10)" class="flex-1 bg-gray-700 hover:bg-gray-600 py-2 rounded">Y+</button>
+                    </div>
+                </div>
+
+                <!-- Position Z -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-blue-400 font-bold">AXE Z</span>
+                        <span class="text-xs text-gray-400">mm</span>
+                    </div>
+                    <div class="axis-display text-blue-400 text-right">
+                        {{ formatAxis(status.values?.PositionZ) }}
+                    </div>
+                    <div class="flex gap-2 mt-4">
+                        <button @click="jog('z', -5)" class="flex-1 bg-gray-700 hover:bg-gray-600 py-2 rounded">Z-</button>
+                        <button @click="jog('z', 5)" class="flex-1 bg-gray-700 hover:bg-gray-600 py-2 rounded">Z+</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Contrôles + Visualisation -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+                <!-- Broche -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="rotate-cw" class="w-5 h-5 text-yellow-400"></i>
+                        Broche
+                    </h2>
+                    <div class="text-center mb-4">
+                        <div class="text-4xl font-bold text-yellow-400">
+                            {{ Math.round(status.values?.SpindleSpeed || 0) }}
+                        </div>
+                        <div class="text-sm text-gray-400">RPM</div>
+                    </div>
+                    <div class="mb-4">
+                        <input type="range" v-model.number="spindleSpeed" min="0" max="24000" step="100"
+                               class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                        <div class="flex justify-between text-xs text-gray-400 mt-1">
+                            <span>0</span>
+                            <span>{{ spindleSpeed }} RPM</span>
+                            <span>24000</span>
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button @click="setSpindle" 
+                                class="flex-1 bg-yellow-600 hover:bg-yellow-700 px-3 py-2 rounded-lg font-medium transition">
+                            Appliquer
+                        </button>
+                        <button @click="stopSpindle" 
+                                class="flex-1 bg-gray-600 hover:bg-gray-700 px-3 py-2 rounded-lg font-medium transition">
+                            Arrêter
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Visualisation 2D -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="move" class="w-5 h-5 text-purple-400"></i>
+                        Vue XY
+                    </h2>
+                    <div class="relative bg-gray-900 rounded-lg" style="height: 200px;">
+                        <!-- Grille -->
+                        <svg class="absolute inset-0 w-full h-full">
+                            <defs>
+                                <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#374151" stroke-width="0.5"/>
+                                </pattern>
+                            </defs>
+                            <rect width="100%" height="100%" fill="url(#grid)" />
+                            <!-- Axes -->
+                            <line x1="50%" y1="0" x2="50%" y2="100%" stroke="#4b5563" stroke-width="1"/>
+                            <line x1="0" y1="50%" x2="100%" y2="50%" stroke="#4b5563" stroke-width="1"/>
+                            <!-- Position outil -->
+                            <circle :cx="toolPosX" :cy="toolPosY" r="8" fill="#f59e0b" stroke="#fbbf24" stroke-width="2"/>
+                            <circle :cx="toolPosX" :cy="toolPosY" r="3" fill="#fbbf24"/>
+                        </svg>
+                        <!-- Coordonnées -->
+                        <div class="absolute bottom-2 right-2 text-xs text-gray-400 bg-gray-800 px-2 py-1 rounded">
+                            X:{{ (status.values?.PositionX || 0).toFixed(1) }} Y:{{ (status.values?.PositionY || 0).toFixed(1) }}
+                        </div>
+                    </div>
+                    <div class="flex gap-2 mt-4">
+                        <button @click="home" 
+                                class="flex-1 bg-blue-600 hover:bg-blue-700 px-3 py-2 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                            <i data-lucide="home" class="w-4 h-4"></i>
+                            Origine
+                        </button>
+                        <button @click="stopMachine" 
+                                class="flex-1 bg-gray-600 hover:bg-gray-700 px-3 py-2 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                            <i data-lucide="square" class="w-4 h-4"></i>
+                            Stop
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Outil -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="wrench" class="w-5 h-5 text-cyan-400"></i>
+                        Outil actif
+                    </h2>
+                    <div class="text-center mb-4">
+                        <div class="text-5xl font-bold text-cyan-400">
+                            T{{ status.values?.ToolNumber || 1 }}
+                        </div>
+                        <div class="text-sm text-gray-400 mt-2">
+                            {{ getCurrentToolName() }}
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-5 gap-2">
+                        <button v-for="tool in tools" :key="tool.number"
+                                @click="selectTool(tool.number)"
+                                :class="status.values?.ToolNumber === tool.number ? 'bg-cyan-600' : 'bg-gray-700 hover:bg-gray-600'"
+                                class="py-2 rounded-lg font-medium transition text-sm">
+                            T{{ tool.number }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Programmes + Alarmes -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Programmes -->
+                <div class="bg-gray-800 rounded-xl border border-gray-700">
+                    <div class="px-6 py-4 border-b border-gray-700 flex items-center justify-between">
+                        <h2 class="text-lg font-semibold flex items-center gap-2">
+                            <i data-lucide="file-code" class="w-5 h-5 text-green-400"></i>
+                            Programmes
+                        </h2>
+                        <span class="text-sm text-gray-400">
+                            En cours: {{ status.values?.CurrentProgram || 'Aucun' }}
+                        </span>
+                    </div>
+                    <div class="p-6 space-y-3">
+                        <div v-for="prog in programs" :key="prog.id"
+                             class="bg-gray-700 rounded-lg p-4 flex items-center justify-between">
+                            <div>
+                                <div class="font-semibold">{{ prog.id }} - {{ prog.name }}</div>
+                                <div class="text-sm text-gray-400">{{ prog.description }} ({{ prog.steps }} étapes)</div>
+                            </div>
+                            <button @click="runProgram(prog.id)"
+                                    :disabled="!status.connected || status.values?.State === 'Running'"
+                                    class="bg-green-600 hover:bg-green-700 disabled:bg-gray-600 px-4 py-2 rounded-lg font-medium transition flex items-center gap-2">
+                                <i data-lucide="play" class="w-4 h-4"></i>
+                                Lancer
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Alarmes -->
+                <div class="bg-gray-800 rounded-xl border border-gray-700">
+                    <div class="px-6 py-4 border-b border-gray-700 flex items-center justify-between">
+                        <h2 class="text-lg font-semibold flex items-center gap-2">
+                            <i data-lucide="alert-triangle" class="w-5 h-5 text-red-400"></i>
+                            Alarmes
+                            <span v-if="alarms.length > 0" class="bg-red-600 text-xs px-2 py-1 rounded-full">
+                                {{ alarms.length }}
+                            </span>
+                        </h2>
+                        <button @click="clearAlarms" v-if="alarms.length > 0"
+                                class="text-sm text-gray-400 hover:text-white transition">
+                            Effacer tout
+                        </button>
+                    </div>
+                    <div class="p-6 max-h-64 overflow-y-auto">
+                        <div v-if="alarms.length === 0" class="text-center text-gray-400 py-8">
+                            <i data-lucide="check-circle" class="w-12 h-12 mx-auto mb-2 text-green-400"></i>
+                            Aucune alarme active
+                        </div>
+                        <div v-for="(alarm, index) in alarms" :key="index"
+                             class="bg-red-900/30 border border-red-700 rounded-lg p-3 mb-2">
+                            <div class="flex items-center gap-2">
+                                <i data-lucide="alert-circle" class="w-4 h-4 text-red-400"></i>
+                                <span class="font-semibold text-red-400">{{ alarm.type }}</span>
+                            </div>
+                            <div class="text-sm text-gray-300 mt-1">{{ alarm.message }}</div>
+                            <div class="text-xs text-gray-500 mt-1">{{ formatTimestamp(alarm.timestamp) }}</div>
+                        </div>
+                    </div>
+                    <div class="px-6 py-4 border-t border-gray-700">
+                        <button @click="resetMachine"
+                                class="w-full bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-medium transition">
+                            Reset Machine
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Notifications -->
+        <div class="fixed bottom-4 right-4 space-y-2">
+            <div v-for="(notif, index) in notifications" :key="index"
+                 :class="notif.type === 'error' ? 'bg-red-600' : 'bg-green-600'"
+                 class="px-4 py-3 rounded-lg shadow-lg">
+                {{ notif.message }}
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8003';
+        const { createApp, ref, computed, onMounted, onUnmounted } = Vue;
+
+        createApp({
+            setup() {
+                const status = ref({ connected: false, values: {} });
+                const programs = ref([]);
+                const tools = ref([]);
+                const alarms = ref([]);
+                const notifications = ref([]);
+                const spindleSpeed = ref(3000);
+                let ws = null;
+                let refreshInterval = null;
+
+                const toolPosX = computed(() => {
+                    const x = status.value.values?.PositionX || 0;
+                    return 50 + (x / 5); // Scale: 500mm = 100%
+                });
+
+                const toolPosY = computed(() => {
+                    const y = status.value.values?.PositionY || 0;
+                    return 50 - (y / 5); // Inverted Y
+                });
+
+                const notify = (message, type = 'success') => {
+                    notifications.value.push({ message, type });
+                    setTimeout(() => notifications.value.shift(), 3000);
+                };
+
+                const fetchStatus = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/status`);
+                        status.value = await res.json();
+                        alarms.value = status.value.alarms || [];
+                    } catch (e) {
+                        console.error('Erreur:', e);
+                    }
+                };
+
+                const fetchPrograms = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/programs`);
+                        const data = await res.json();
+                        programs.value = data.programs;
+                    } catch (e) {}
+                };
+
+                const fetchTools = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/tools`);
+                        const data = await res.json();
+                        tools.value = data.tools;
+                    } catch (e) {}
+                };
+
+                const connect = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/connect`, { method: 'POST' });
+                        if (res.ok) {
+                            notify('Connecté à la CNC');
+                            await fetchStatus();
+                            connectWebSocket();
+                        } else {
+                            const err = await res.json();
+                            notify(err.detail, 'error');
+                        }
+                    } catch (e) {
+                        notify('Erreur de connexion', 'error');
+                    }
+                };
+
+                const disconnect = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/disconnect`, { method: 'POST' });
+                        notify('Déconnecté');
+                        await fetchStatus();
+                    } catch (e) {}
+                };
+
+                const jog = async (axis, distance) => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/jog`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ axis, distance, feed_rate: 500 })
+                        });
+                        if (!res.ok) {
+                            const err = await res.json();
+                            notify(err.detail, 'error');
+                        }
+                    } catch (e) {}
+                };
+
+                const home = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/home`, { method: 'POST' });
+                        notify('Retour origine');
+                    } catch (e) {}
+                };
+
+                const setSpindle = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/spindle`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ speed: spindleSpeed.value })
+                        });
+                        notify(`Broche: ${spindleSpeed.value} RPM`);
+                    } catch (e) {}
+                };
+
+                const stopSpindle = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/spindle/stop`, { method: 'POST' });
+                        notify('Broche arrêtée');
+                    } catch (e) {}
+                };
+
+                const selectTool = async (num) => {
+                    try {
+                        await fetch(`${API_URL}/api/tools/${num}`, { method: 'POST' });
+                        notify(`Outil T${num} sélectionné`);
+                    } catch (e) {}
+                };
+
+                const runProgram = async (id) => {
+                    try {
+                        await fetch(`${API_URL}/api/programs/${id}/run`, { method: 'POST' });
+                        notify(`Programme ${id} lancé`);
+                    } catch (e) {}
+                };
+
+                const stopMachine = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/stop`, { method: 'POST' });
+                        notify('Machine arrêtée');
+                    } catch (e) {}
+                };
+
+                const emergencyStop = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/emergency`, { method: 'POST' });
+                        notify('ARRÊT D\'URGENCE', 'error');
+                        await fetchStatus();
+                    } catch (e) {}
+                };
+
+                const resetMachine = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/reset`, { method: 'POST' });
+                        notify('Machine réinitialisée');
+                        await fetchStatus();
+                    } catch (e) {}
+                };
+
+                const clearAlarms = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/alarms`, { method: 'DELETE' });
+                        alarms.value = [];
+                    } catch (e) {}
+                };
+
+                const connectWebSocket = () => {
+                    ws = new WebSocket(`ws://localhost:8003/ws`);
+                    ws.onmessage = (event) => {
+                        const data = JSON.parse(event.data);
+                        if (data.type === 'cnc_status') {
+                            status.value.values = data.data;
+                        }
+                    };
+                };
+
+                const formatAxis = (val) => {
+                    if (val === undefined || val === null) return '----.---';
+                    return val.toFixed(3).padStart(9, ' ');
+                };
+
+                const getStateClass = (state) => {
+                    const classes = {
+                        'Idle': 'bg-gray-600',
+                        'Running': 'bg-green-600 pulse',
+                        'Emergency': 'bg-red-600 pulse',
+                        'Error': 'bg-red-600'
+                    };
+                    return classes[state] || 'bg-gray-600';
+                };
+
+                const getCurrentToolName = () => {
+                    const num = status.value.values?.ToolNumber || 1;
+                    const tool = tools.value.find(t => t.number === num);
+                    return tool ? tool.name : 'Inconnu';
+                };
+
+                const formatTimestamp = (ts) => new Date(ts).toLocaleString('fr-FR');
+
+                onMounted(async () => {
+                    await fetchStatus();
+                    await fetchPrograms();
+                    await fetchTools();
+                    if (status.value.connected) {
+                        connectWebSocket();
+                    }
+                    refreshInterval = setInterval(fetchStatus, 2000);
+                    lucide.createIcons();
+                });
+
+                onUnmounted(() => {
+                    if (ws) ws.close();
+                    if (refreshInterval) clearInterval(refreshInterval);
+                });
+
+                return {
+                    status, programs, tools, alarms, notifications, spindleSpeed,
+                    toolPosX, toolPosY,
+                    connect, disconnect, jog, home, setSpindle, stopSpindle,
+                    selectTool, runProgram, stopMachine, emergencyStop, resetMachine, clearAlarms,
+                    formatAxis, getStateClass, getCurrentToolName, formatTimestamp
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

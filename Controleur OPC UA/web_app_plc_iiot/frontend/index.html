@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PLC & IIoT - Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .led { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #374151; }
+        .led-on { background: radial-gradient(circle, #22c55e 0%, #16a34a 70%); box-shadow: 0 0 10px #22c55e; }
+        .led-off { background: radial-gradient(circle, #374151 0%, #1f2937 70%); }
+        .gauge-ring { stroke-linecap: round; transition: stroke-dashoffset 0.5s ease; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+    <div id="app">
+        <!-- Header -->
+        <header class="bg-gray-800 border-b border-gray-700 px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center">
+                        <i data-lucide="circuit-board" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold">PLC & Capteurs IIoT</h1>
+                        <p class="text-sm text-gray-400">Supervision et contrôle</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <span v-if="alarms.length > 0" class="bg-red-600 px-3 py-1 rounded-full text-sm font-medium flex items-center gap-2 pulse">
+                        <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                        {{ alarms.length }} Alarme(s)
+                    </span>
+                    <span :class="status.connected ? 'bg-green-600' : 'bg-gray-600'" 
+                          class="px-3 py-1 rounded-full text-sm font-medium">
+                        {{ status.connected ? 'Connecté' : 'Déconnecté' }}
+                    </span>
+                </div>
+            </div>
+        </header>
+
+        <main class="p-6">
+            <!-- Connexion -->
+            <div class="mb-6 flex gap-4">
+                <button @click="connect" :disabled="status.connected"
+                        class="bg-green-600 hover:bg-green-700 disabled:bg-gray-600 px-6 py-2 rounded-lg font-medium transition flex items-center gap-2">
+                    <i data-lucide="plug" class="w-4 h-4"></i>
+                    Connecter
+                </button>
+                <button @click="disconnect" :disabled="!status.connected"
+                        class="bg-red-600 hover:bg-red-700 disabled:bg-gray-600 px-6 py-2 rounded-lg font-medium transition flex items-center gap-2">
+                    <i data-lucide="plug-zap" class="w-4 h-4"></i>
+                    Déconnecter
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- PLC Section -->
+                <div class="space-y-6">
+                    <h2 class="text-2xl font-bold flex items-center gap-2">
+                        <i data-lucide="cpu" class="w-6 h-6 text-blue-400"></i>
+                        Automate PLC
+                    </h2>
+
+                    <!-- État PLC -->
+                    <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="text-lg font-semibold">État</h3>
+                            <span :class="plcValues.Status === 'Running' ? 'bg-green-600' : 'bg-yellow-600'" 
+                                  class="px-3 py-1 rounded-full text-sm font-medium">
+                                {{ plcValues.Status || 'N/A' }}
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="bg-gray-700 rounded-lg p-4 text-center">
+                                <div class="text-3xl font-bold text-blue-400">{{ plcValues.CycleCount || 0 }}</div>
+                                <div class="text-sm text-gray-400">Cycles</div>
+                            </div>
+                            <div class="bg-gray-700 rounded-lg p-4 text-center">
+                                <div class="text-3xl font-bold text-green-400">{{ plcConfig.scan_time }}</div>
+                                <div class="text-sm text-gray-400">Scan (ms)</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Entrées/Sorties -->
+                    <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                        <h3 class="text-lg font-semibold mb-4">Entrées / Sorties</h3>
+                        <div class="grid grid-cols-2 gap-6">
+                            <!-- Entrées -->
+                            <div>
+                                <h4 class="text-sm text-gray-400 mb-3">ENTRÉES</h4>
+                                <div class="space-y-3">
+                                    <div class="flex items-center justify-between bg-gray-700 rounded-lg px-4 py-3">
+                                        <span class="font-mono">I1</span>
+                                        <div class="flex items-center gap-2">
+                                            <div :class="plcValues.Input1 ? 'led-on' : 'led-off'" class="led"></div>
+                                            <span :class="plcValues.Input1 ? 'text-green-400' : 'text-gray-400'">
+                                                {{ plcValues.Input1 ? 'ON' : 'OFF' }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center justify-between bg-gray-700 rounded-lg px-4 py-3">
+                                        <span class="font-mono">I2</span>
+                                        <div class="flex items-center gap-2">
+                                            <div :class="plcValues.Input2 ? 'led-on' : 'led-off'" class="led"></div>
+                                            <span :class="plcValues.Input2 ? 'text-green-400' : 'text-gray-400'">
+                                                {{ plcValues.Input2 ? 'ON' : 'OFF' }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- Sorties -->
+                            <div>
+                                <h4 class="text-sm text-gray-400 mb-3">SORTIES</h4>
+                                <div class="space-y-3">
+                                    <div class="flex items-center justify-between bg-gray-700 rounded-lg px-4 py-3">
+                                        <span class="font-mono">Q1</span>
+                                        <div class="flex items-center gap-3">
+                                            <div :class="plcValues.Output1 ? 'led-on' : 'led-off'" class="led"></div>
+                                            <button @click="toggleOutput(1)" 
+                                                    :class="plcValues.Output1 ? 'bg-green-600' : 'bg-gray-600'"
+                                                    class="px-3 py-1 rounded text-sm font-medium transition hover:opacity-80">
+                                                {{ plcValues.Output1 ? 'ON' : 'OFF' }}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center justify-between bg-gray-700 rounded-lg px-4 py-3">
+                                        <span class="font-mono">Q2</span>
+                                        <div class="flex items-center gap-3">
+                                            <div :class="plcValues.Output2 ? 'led-on' : 'led-off'" class="led"></div>
+                                            <button @click="toggleOutput(2)" 
+                                                    :class="plcValues.Output2 ? 'bg-green-600' : 'bg-gray-600'"
+                                                    class="px-3 py-1 rounded text-sm font-medium transition hover:opacity-80">
+                                                {{ plcValues.Output2 ? 'ON' : 'OFF' }}
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Configuration PLC -->
+                    <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                        <h3 class="text-lg font-semibold mb-4">Configuration</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm text-gray-400 mb-1">Temps de scan (ms)</label>
+                                <input v-model.number="plcConfig.scan_time" type="number" min="10" max="1000"
+                                       class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2">
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-sm">Watchdog</span>
+                                <button @click="plcConfig.watchdog_enabled = !plcConfig.watchdog_enabled"
+                                        :class="plcConfig.watchdog_enabled ? 'bg-green-600' : 'bg-gray-600'"
+                                        class="px-4 py-1 rounded-full text-sm transition">
+                                    {{ plcConfig.watchdog_enabled ? 'Activé' : 'Désactivé' }}
+                                </button>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-sm">Auto-restart</span>
+                                <button @click="plcConfig.auto_restart = !plcConfig.auto_restart"
+                                        :class="plcConfig.auto_restart ? 'bg-green-600' : 'bg-gray-600'"
+                                        class="px-4 py-1 rounded-full text-sm transition">
+                                    {{ plcConfig.auto_restart ? 'Activé' : 'Désactivé' }}
+                                </button>
+                            </div>
+                            <button @click="updatePLCConfig" 
+                                    class="w-full bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-medium transition">
+                                Appliquer
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- IIoT Section -->
+                <div class="space-y-6">
+                    <h2 class="text-2xl font-bold flex items-center gap-2">
+                        <i data-lucide="radio-tower" class="w-6 h-6 text-green-400"></i>
+                        Capteurs IIoT
+                    </h2>
+
+                    <!-- Température -->
+                    <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="flex items-center gap-2">
+                                <i data-lucide="thermometer" class="w-5 h-5 text-red-400"></i>
+                                <h3 class="text-lg font-semibold">Température</h3>
+                            </div>
+                            <span :class="getTempClass(iiotValues.Temperature)" class="px-2 py-1 rounded text-sm">
+                                {{ getTempStatus(iiotValues.Temperature) }}
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-6">
+                            <div class="relative w-32 h-32">
+                                <svg class="w-full h-full transform -rotate-90">
+                                    <circle cx="64" cy="64" r="56" fill="none" stroke="#374151" stroke-width="12"/>
+                                    <circle cx="64" cy="64" r="56" fill="none" stroke="#ef4444" stroke-width="12"
+                                            class="gauge-ring"
+                                            :stroke-dasharray="351.86"
+                                            :stroke-dashoffset="351.86 - (351.86 * (iiotValues.Temperature || 0) / 50)"/>
+                                </svg>
+                                <div class="absolute inset-0 flex items-center justify-center">
+                                    <div class="text-center">
+                                        <div class="text-2xl font-bold">{{ (iiotValues.Temperature || 0).toFixed(1) }}</div>
+                                        <div class="text-xs text-gray-400">°C</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex-1 space-y-2">
+                                <div class="flex justify-between text-sm">
+                                    <span class="text-gray-400">Min</span>
+                                    <span>{{ thresholds.temperature?.min || 15 }}°C</span>
+                                </div>
+                                <div class="flex justify-between text-sm">
+                                    <span class="text-gray-400">Max</span>
+                                    <span>{{ thresholds.temperature?.max || 35 }}°C</span>
+                                </div>
+                                <div class="flex justify-between text-sm">
+                                    <span class="text-gray-400">Critique</span>
+                                    <span class="text-red-400">{{ thresholds.temperature?.critical_max || 45 }}°C</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Humidité & Pression -->
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                            <div class="flex items-center gap-2 mb-3">
+                                <i data-lucide="droplets" class="w-5 h-5 text-blue-400"></i>
+                                <h3 class="font-semibold">Humidité</h3>
+                            </div>
+                            <div class="text-3xl font-bold text-blue-400">
+                                {{ (iiotValues.Humidity || 0).toFixed(1) }}%
+                            </div>
+                            <div class="mt-2 bg-gray-700 rounded-full h-2">
+                                <div class="bg-blue-500 h-2 rounded-full transition-all" 
+                                     :style="{width: (iiotValues.Humidity || 0) + '%'}"></div>
+                            </div>
+                        </div>
+                        <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                            <div class="flex items-center gap-2 mb-3">
+                                <i data-lucide="gauge" class="w-5 h-5 text-purple-400"></i>
+                                <h3 class="font-semibold">Pression</h3>
+                            </div>
+                            <div class="text-3xl font-bold text-purple-400">
+                                {{ (iiotValues.Pressure || 0).toFixed(1) }}
+                            </div>
+                            <div class="text-sm text-gray-400">hPa</div>
+                        </div>
+                    </div>
+
+                    <!-- Vibration & Énergie -->
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                            <div class="flex items-center gap-2 mb-3">
+                                <i data-lucide="activity" class="w-5 h-5 text-yellow-400"></i>
+                                <h3 class="font-semibold">Vibration</h3>
+                            </div>
+                            <div class="text-3xl font-bold" :class="getVibrationClass(iiotValues.Vibration)">
+                                {{ (iiotValues.Vibration || 0).toFixed(3) }}
+                            </div>
+                            <div class="text-sm text-gray-400">g</div>
+                        </div>
+                        <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                            <div class="flex items-center gap-2 mb-3">
+                                <i data-lucide="zap" class="w-5 h-5 text-green-400"></i>
+                                <h3 class="font-semibold">Énergie</h3>
+                            </div>
+                            <div class="text-3xl font-bold text-green-400">
+                                {{ (iiotValues.EnergyConsumption || 0).toFixed(2) }}
+                            </div>
+                            <div class="text-sm text-gray-400">kWh</div>
+                        </div>
+                    </div>
+
+                    <!-- Alarmes -->
+                    <div class="bg-gray-800 rounded-xl border border-gray-700">
+                        <div class="px-6 py-4 border-b border-gray-700 flex items-center justify-between">
+                            <h3 class="text-lg font-semibold flex items-center gap-2">
+                                <i data-lucide="bell" class="w-5 h-5 text-red-400"></i>
+                                Alarmes
+                            </h3>
+                            <button @click="clearAlarms" v-if="alarms.length > 0"
+                                    class="text-sm text-gray-400 hover:text-white">
+                                Effacer
+                            </button>
+                        </div>
+                        <div class="p-4 max-h-48 overflow-y-auto">
+                            <div v-if="alarms.length === 0" class="text-center text-gray-400 py-4">
+                                Aucune alarme
+                            </div>
+                            <div v-for="(alarm, index) in alarms.slice(-10).reverse()" :key="index"
+                                 :class="alarm.type === 'CRITICAL' ? 'bg-red-900/50 border-red-700' : 'bg-yellow-900/50 border-yellow-700'"
+                                 class="border rounded-lg p-3 mb-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="font-semibold" :class="alarm.type === 'CRITICAL' ? 'text-red-400' : 'text-yellow-400'">
+                                        {{ alarm.type }}
+                                    </span>
+                                    <span class="text-xs text-gray-400">{{ formatTime(alarm.timestamp) }}</span>
+                                </div>
+                                <div class="text-sm mt-1">{{ alarm.message }}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Notifications -->
+        <div class="fixed bottom-4 right-4 space-y-2">
+            <div v-for="(notif, index) in notifications" :key="index"
+                 :class="notif.type === 'error' ? 'bg-red-600' : 'bg-green-600'"
+                 class="px-4 py-3 rounded-lg shadow-lg">
+                {{ notif.message }}
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8004';
+        const { createApp, ref, reactive, onMounted, onUnmounted } = Vue;
+
+        createApp({
+            setup() {
+                const status = ref({ connected: false });
+                const plcValues = ref({});
+                const iiotValues = ref({});
+                const plcConfig = reactive({ scan_time: 100, watchdog_enabled: true, auto_restart: false });
+                const thresholds = ref({});
+                const alarms = ref([]);
+                const notifications = ref([]);
+                let ws = null;
+                let refreshInterval = null;
+
+                const notify = (message, type = 'success') => {
+                    notifications.value.push({ message, type });
+                    setTimeout(() => notifications.value.shift(), 3000);
+                };
+
+                const fetchStatus = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/status`);
+                        const data = await res.json();
+                        status.value = data;
+                        plcValues.value = data.plc?.values || {};
+                        iiotValues.value = data.iiot?.values || {};
+                        thresholds.value = data.iiot?.thresholds || {};
+                        Object.assign(plcConfig, data.plc?.config || {});
+                    } catch (e) {
+                        console.error('Erreur:', e);
+                    }
+                };
+
+                const fetchAlarms = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/alarms`);
+                        const data = await res.json();
+                        alarms.value = data.alarms || [];
+                    } catch (e) {}
+                };
+
+                const connect = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/connect`, { method: 'POST' });
+                        if (res.ok) {
+                            notify('Connecté');
+                            await fetchStatus();
+                            connectWebSocket();
+                        } else {
+                            const err = await res.json();
+                            notify(err.detail, 'error');
+                        }
+                    } catch (e) {
+                        notify('Erreur de connexion', 'error');
+                    }
+                };
+
+                const disconnect = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/disconnect`, { method: 'POST' });
+                        notify('Déconnecté');
+                        await fetchStatus();
+                    } catch (e) {}
+                };
+
+                const toggleOutput = async (num) => {
+                    const currentValue = plcValues.value[`Output${num}`];
+                    try {
+                        await fetch(`${API_URL}/api/plc/outputs`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ output: num, value: !currentValue })
+                        });
+                    } catch (e) {}
+                };
+
+                const updatePLCConfig = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/plc/config`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(plcConfig)
+                        });
+                        notify('Configuration mise à jour');
+                    } catch (e) {
+                        notify('Erreur', 'error');
+                    }
+                };
+
+                const clearAlarms = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/alarms`, { method: 'DELETE' });
+                        alarms.value = [];
+                    } catch (e) {}
+                };
+
+                const connectWebSocket = () => {
+                    ws = new WebSocket(`ws://localhost:8004/ws`);
+                    ws.onmessage = (event) => {
+                        const data = JSON.parse(event.data);
+                        if (data.type === 'system_status') {
+                            plcValues.value = data.plc || {};
+                            iiotValues.value = data.iiot || {};
+                        }
+                    };
+                };
+
+                const getTempClass = (temp) => {
+                    if (!temp) return 'bg-gray-600';
+                    if (temp >= 45) return 'bg-red-600';
+                    if (temp >= 35) return 'bg-yellow-600';
+                    if (temp <= 15) return 'bg-blue-600';
+                    return 'bg-green-600';
+                };
+
+                const getTempStatus = (temp) => {
+                    if (!temp) return 'N/A';
+                    if (temp >= 45) return 'CRITIQUE';
+                    if (temp >= 35) return 'ÉLEVÉE';
+                    if (temp <= 15) return 'BASSE';
+                    return 'NORMAL';
+                };
+
+                const getVibrationClass = (vib) => {
+                    if (!vib) return 'text-gray-400';
+                    if (vib >= 3.5) return 'text-red-400';
+                    if (vib >= 2.0) return 'text-yellow-400';
+                    return 'text-green-400';
+                };
+
+                const formatTime = (ts) => new Date(ts).toLocaleTimeString('fr-FR');
+
+                onMounted(async () => {
+                    await fetchStatus();
+                    await fetchAlarms();
+                    if (status.value.connected) {
+                        connectWebSocket();
+                    }
+                    refreshInterval = setInterval(async () => {
+                        await fetchStatus();
+                        await fetchAlarms();
+                    }, 2000);
+                    lucide.createIcons();
+                });
+
+                onUnmounted(() => {
+                    if (ws) ws.close();
+                    if (refreshInterval) clearInterval(refreshInterval);
+                });
+
+                return {
+                    status, plcValues, iiotValues, plcConfig, thresholds, alarms, notifications,
+                    connect, disconnect, toggleOutput, updatePLCConfig, clearAlarms,
+                    getTempClass, getTempStatus, getVibrationClass, formatTime
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

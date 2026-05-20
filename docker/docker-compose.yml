@@ -1,0 +1,220 @@
+services:
+  # OPC UA Server
+  opc-ua-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.server
+    container_name: opc-ua-server
+    ports:
+      - "4840:4840"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - LOG_LEVEL=INFO
+    networks:
+      - opc-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 4840), timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # PLC Simulator
+  plc-simulator:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.client
+      args:
+        CLIENT: client_plc.py
+    container_name: plc-simulator
+    depends_on:
+      opc-ua-server:
+        condition: service_healthy
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - LOG_LEVEL=INFO
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+  # Controller Simulator
+  controller-simulator:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.client
+      args:
+        CLIENT: client_controleur.py
+    container_name: controller-simulator
+    depends_on:
+      opc-ua-server:
+        condition: service_healthy
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - LOG_LEVEL=INFO
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+  # CNC Simulator
+  cnc-simulator:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.client
+      args:
+        CLIENT: client_cnc.py
+    container_name: cnc-simulator
+    depends_on:
+      opc-ua-server:
+        condition: service_healthy
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - LOG_LEVEL=INFO
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+  # IIoT Simulator
+  iiot-simulator:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.client
+      args:
+        CLIENT: client_iiot.py
+    container_name: iiot-simulator
+    depends_on:
+      opc-ua-server:
+        condition: service_healthy
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - LOG_LEVEL=INFO
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+  # Historian
+  historian:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.client
+      args:
+        CLIENT: historian_opcua.py
+    container_name: historian
+    depends_on:
+      opc-ua-server:
+        condition: service_healthy
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - LOG_LEVEL=INFO
+    volumes:
+      - historian-data:/app/data
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+  # Server Web Dashboard
+  web-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+      args:
+        APP_ROOT: Serveur OPC UA
+        WEB_APP: web_app
+        PORT: 8001
+    container_name: web-server
+    ports:
+      - "8001:8001"
+    depends_on:
+      opc-ua-server:
+        condition: service_healthy
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - PORT=8001
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+  # Historian Web Dashboard
+  web-historian:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+      args:
+        APP_ROOT: Controleur OPC UA
+        WEB_APP: web_app_historian
+        PORT: 8002
+    container_name: web-historian
+    ports:
+      - "8002:8002"
+    depends_on:
+      - opc-ua-server
+      - historian
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - PORT=8002
+    volumes:
+      - historian-data:/app/data
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+  # CNC Web Dashboard
+  web-cnc:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+      args:
+        APP_ROOT: Controleur OPC UA
+        WEB_APP: web_app_cnc
+        PORT: 8003
+    container_name: web-cnc
+    ports:
+      - "8003:8003"
+    depends_on:
+      opc-ua-server:
+        condition: service_healthy
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - PORT=8003
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+  # PLC/IIoT Web Dashboard
+  web-plc-iiot:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+      args:
+        APP_ROOT: Controleur OPC UA
+        WEB_APP: web_app_plc_iiot
+        PORT: 8004
+    container_name: web-plc-iiot
+    ports:
+      - "8004:8004"
+    depends_on:
+      opc-ua-server:
+        condition: service_healthy
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPC_SERVER_URL=opc.tcp://opc-ua-server:4840/freeopcua/server/
+      - PORT=8004
+    networks:
+      - opc-network
+    restart: unless-stopped
+
+networks:
+  opc-network:
+    driver: bridge
+
+volumes:
+  historian-data:
+    driver: local

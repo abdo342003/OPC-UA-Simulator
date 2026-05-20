@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Historian OPC UA - Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+    <div id="app">
+        <!-- Header -->
+        <header class="bg-gray-800 border-b border-gray-700 px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-emerald-600 rounded-lg flex items-center justify-center">
+                        <i data-lucide="database" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold">Historian OPC UA</h1>
+                        <p class="text-sm text-gray-400">Collecte et analyse des données</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <span v-if="status.collecting" class="bg-green-500 px-3 py-1 rounded-full text-sm font-medium flex items-center gap-2">
+                        <span class="pulse w-2 h-2 bg-white rounded-full"></span>
+                        Collecte active
+                    </span>
+                    <span :class="status.running ? 'bg-blue-500' : 'bg-gray-500'" 
+                          class="px-3 py-1 rounded-full text-sm font-medium">
+                        {{ status.running ? 'Connecté' : 'Déconnecté' }}
+                    </span>
+                </div>
+            </div>
+        </header>
+
+        <main class="p-6">
+            <!-- Contrôles -->
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-6">
+                <!-- Connexion -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="plug" class="w-5 h-5 text-blue-400"></i>
+                        Connexion
+                    </h2>
+                    <div class="space-y-3 mb-4">
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">Serveur OPC UA</label>
+                            <input v-model="config.server_url" type="text" 
+                                   class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button @click="connect" :disabled="status.running"
+                                class="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 px-3 py-2 rounded-lg text-sm font-medium transition">
+                            Connecter
+                        </button>
+                        <button @click="disconnect" :disabled="!status.running"
+                                class="flex-1 bg-red-600 hover:bg-red-700 disabled:bg-gray-600 px-3 py-2 rounded-lg text-sm font-medium transition">
+                            Déconnecter
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Collecte -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="activity" class="w-5 h-5 text-green-400"></i>
+                        Collecte
+                    </h2>
+                    <div class="space-y-3 mb-4">
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">Intervalle (sec)</label>
+                            <input v-model.number="config.collection_interval" type="number" min="1"
+                                   class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button @click="startCollection" :disabled="!status.running || status.collecting"
+                                class="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 px-3 py-2 rounded-lg text-sm font-medium transition">
+                            Démarrer
+                        </button>
+                        <button @click="stopCollection" :disabled="!status.collecting"
+                                class="flex-1 bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-600 px-3 py-2 rounded-lg text-sm font-medium transition">
+                            Arrêter
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Statistiques DB -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="hard-drive" class="w-5 h-5 text-purple-400"></i>
+                        Base de données
+                    </h2>
+                    <div class="space-y-2">
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Enregistrements</span>
+                            <span class="font-mono">{{ status.database?.total_records || 0 }}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Taille</span>
+                            <span class="font-mono">{{ status.database?.db_size_mb || 0 }} MB</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Collectés</span>
+                            <span class="font-mono text-green-400">{{ status.records_collected || 0 }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="download" class="w-5 h-5 text-yellow-400"></i>
+                        Export
+                    </h2>
+                    <div class="space-y-3">
+                        <button @click="exportCSV" 
+                                class="w-full bg-yellow-600 hover:bg-yellow-700 px-4 py-2 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                            Export CSV
+                        </button>
+                        <button @click="showClearModal = true" 
+                                class="w-full bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            Vider historique
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Données en temps réel -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                <!-- Live Data -->
+                <div class="bg-gray-800 rounded-xl border border-gray-700">
+                    <div class="px-6 py-4 border-b border-gray-700 flex items-center justify-between">
+                        <h2 class="text-lg font-semibold flex items-center gap-2">
+                            <i data-lucide="radio" class="w-5 h-5 text-red-400"></i>
+                            Données en temps réel
+                        </h2>
+                        <span v-if="wsConnected" class="text-green-400 text-sm flex items-center gap-1">
+                            <span class="pulse w-2 h-2 bg-green-400 rounded-full"></span>
+                            Live
+                        </span>
+                    </div>
+                    <div class="p-6 max-h-96 overflow-y-auto">
+                        <div v-for="(tags, equipment) in liveData" :key="equipment" class="mb-4">
+                            <h3 class="text-sm font-semibold text-gray-400 mb-2">{{ equipment }}</h3>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div v-for="(value, tag) in tags" :key="tag" 
+                                     class="bg-gray-700 rounded-lg px-3 py-2">
+                                    <div class="text-xs text-gray-400">{{ tag }}</div>
+                                    <div class="font-mono text-sm" :class="getValueClass(value)">
+                                        {{ formatValue(value) }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-if="Object.keys(liveData).length === 0" class="text-center text-gray-400 py-8">
+                            Aucune donnée en temps réel
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Graphique tendance -->
+                <div class="bg-gray-800 rounded-xl border border-gray-700">
+                    <div class="px-6 py-4 border-b border-gray-700">
+                        <h2 class="text-lg font-semibold flex items-center gap-2">
+                            <i data-lucide="trending-up" class="w-5 h-5 text-blue-400"></i>
+                            Tendance
+                        </h2>
+                    </div>
+                    <div class="p-6">
+                        <div class="flex gap-2 mb-4">
+                            <select v-model="trendEquipment" @change="loadTrend"
+                                    class="bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm">
+                                <option value="">Équipement</option>
+                                <option v-for="(tags, eq) in equipments" :key="eq" :value="eq">{{ eq }}</option>
+                            </select>
+                            <select v-model="trendTag" @change="loadTrend"
+                                    class="bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm">
+                                <option value="">Tag</option>
+                                <option v-for="tag in equipments[trendEquipment] || []" :key="tag" :value="tag">{{ tag }}</option>
+                            </select>
+                        </div>
+                        <canvas id="trendChart" height="200"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Historique -->
+            <div class="bg-gray-800 rounded-xl border border-gray-700">
+                <div class="px-6 py-4 border-b border-gray-700 flex items-center justify-between">
+                    <h2 class="text-lg font-semibold flex items-center gap-2">
+                        <i data-lucide="history" class="w-5 h-5 text-orange-400"></i>
+                        Historique
+                    </h2>
+                    <div class="flex gap-2">
+                        <select v-model="queryEquipment" @change="queryHistory"
+                                class="bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm">
+                            <option value="">Tous équipements</option>
+                            <option v-for="(_, eq) in equipments" :key="eq" :value="eq">{{ eq }}</option>
+                        </select>
+                        <input v-model.number="queryLimit" type="number" placeholder="Limite" 
+                               class="w-24 bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm">
+                        <button @click="queryHistory" 
+                                class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg text-sm font-medium transition">
+                            Rechercher
+                        </button>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full">
+                        <thead>
+                            <tr class="text-left text-gray-400 border-b border-gray-700">
+                                <th class="px-6 py-3">Timestamp</th>
+                                <th class="px-6 py-3">Équipement</th>
+                                <th class="px-6 py-3">Tag</th>
+                                <th class="px-6 py-3">Valeur</th>
+                                <th class="px-6 py-3">Type</th>
+                                <th class="px-6 py-3">Qualité</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="(record, index) in historyData" :key="index" 
+                                class="border-b border-gray-700/50 hover:bg-gray-700/30">
+                                <td class="px-6 py-3 font-mono text-sm text-gray-400">{{ formatTimestamp(record.timestamp) }}</td>
+                                <td class="px-6 py-3">
+                                    <span class="bg-blue-600/30 text-blue-300 px-2 py-1 rounded text-sm">{{ record.equipment }}</span>
+                                </td>
+                                <td class="px-6 py-3 font-mono text-sm">{{ record.tag_name }}</td>
+                                <td class="px-6 py-3 font-mono" :class="getValueClass(record.value)">{{ record.value }}</td>
+                                <td class="px-6 py-3 text-sm text-gray-400">{{ record.value_type }}</td>
+                                <td class="px-6 py-3">
+                                    <span :class="record.quality === 'Good' ? 'text-green-400' : 'text-red-400'">
+                                        {{ record.quality }}
+                                    </span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div v-if="historyData.length === 0" class="text-center text-gray-400 py-8">
+                        Aucun enregistrement
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal confirmation suppression -->
+            <div v-if="showClearModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+                <div class="bg-gray-800 rounded-xl p-6 w-full max-w-md border border-gray-700">
+                    <h3 class="text-lg font-semibold mb-4 flex items-center gap-2 text-red-400">
+                        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                        Confirmer la suppression
+                    </h3>
+                    <p class="text-gray-300 mb-6">
+                        Êtes-vous sûr de vouloir supprimer tout l'historique ? Cette action est irréversible.
+                    </p>
+                    <div class="flex gap-3">
+                        <button @click="showClearModal = false" 
+                                class="flex-1 bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded-lg font-medium transition">
+                            Annuler
+                        </button>
+                        <button @click="clearHistory" 
+                                class="flex-1 bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg font-medium transition">
+                            Supprimer
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Notifications -->
+        <div class="fixed bottom-4 right-4 space-y-2">
+            <div v-for="(notif, index) in notifications" :key="index"
+                 :class="notif.type === 'error' ? 'bg-red-600' : 'bg-green-600'"
+                 class="px-4 py-3 rounded-lg shadow-lg flex items-center gap-3">
+                {{ notif.message }}
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8002';
+        const { createApp, ref, onMounted, onUnmounted, watch } = Vue;
+
+        createApp({
+            setup() {
+                const status = ref({});
+                const config = ref({
+                    server_url: 'opc.tcp://localhost:4840/freeopcua/server/',
+                    collection_interval: 1
+                });
+                const liveData = ref({});
+                const historyData = ref([]);
+                const equipments = ref({});
+                const notifications = ref([]);
+                const wsConnected = ref(false);
+                const showClearModal = ref(false);
+                const queryEquipment = ref('');
+                const queryLimit = ref(50);
+                const trendEquipment = ref('');
+                const trendTag = ref('');
+                let ws = null;
+                let chart = null;
+                let refreshInterval = null;
+
+                const notify = (message, type = 'success') => {
+                    notifications.value.push({ message, type });
+                    setTimeout(() => notifications.value.shift(), 3000);
+                };
+
+                const fetchStatus = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/status`);
+                        status.value = await res.json();
+                    } catch (e) {
+                        console.error('Erreur fetch status:', e);
+                    }
+                };
+
+                const fetchEquipments = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/equipments`);
+                        equipments.value = await res.json();
+                    } catch (e) {
+                        console.error('Erreur fetch equipments:', e);
+                    }
+                };
+
+                const connect = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/config`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(config.value)
+                        });
+                        const res = await fetch(`${API_URL}/api/connect`, { method: 'POST' });
+                        if (res.ok) {
+                            notify('Connecté au serveur OPC UA');
+                            await fetchStatus();
+                            connectWebSocket();
+                        } else {
+                            const err = await res.json();
+                            notify(err.detail, 'error');
+                        }
+                    } catch (e) {
+                        notify('Erreur de connexion', 'error');
+                    }
+                };
+
+                const disconnect = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/disconnect`, { method: 'POST' });
+                        if (res.ok) {
+                            notify('Déconnecté');
+                            await fetchStatus();
+                            liveData.value = {};
+                        }
+                    } catch (e) {
+                        notify('Erreur', 'error');
+                    }
+                };
+
+                const startCollection = async () => {
+                    try {
+                        await fetch(`${API_URL}/api/config`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ collection_interval: config.value.collection_interval })
+                        });
+                        const res = await fetch(`${API_URL}/api/collection/start`, { method: 'POST' });
+                        if (res.ok) {
+                            notify('Collecte démarrée');
+                            await fetchStatus();
+                        }
+                    } catch (e) {
+                        notify('Erreur', 'error');
+                    }
+                };
+
+                const stopCollection = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/collection/stop`, { method: 'POST' });
+                        if (res.ok) {
+                            notify('Collecte arrêtée');
+                            await fetchStatus();
+                        }
+                    } catch (e) {
+                        notify('Erreur', 'error');
+                    }
+                };
+
+                const queryHistory = async () => {
+                    try {
+                        let url = `${API_URL}/api/history?limit=${queryLimit.value}`;
+                        if (queryEquipment.value) url += `&equipment=${queryEquipment.value}`;
+                        const res = await fetch(url);
+                        const data = await res.json();
+                        historyData.value = data.data;
+                    } catch (e) {
+                        console.error('Erreur query:', e);
+                    }
+                };
+
+                const loadTrend = async () => {
+                    if (!trendEquipment.value || !trendTag.value) return;
+                    try {
+                        const res = await fetch(`${API_URL}/api/trend/${trendEquipment.value}/${trendTag.value}?points=50`);
+                        const data = await res.json();
+                        updateChart(data.data);
+                    } catch (e) {
+                        console.error('Erreur trend:', e);
+                    }
+                };
+
+                const updateChart = (data) => {
+                    const ctx = document.getElementById('trendChart');
+                    if (!ctx) return;
+
+                    const labels = data.map(d => new Date(d.timestamp).toLocaleTimeString());
+                    const values = data.map(d => parseFloat(d.value) || 0);
+
+                    if (chart) chart.destroy();
+
+                    chart = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                label: `${trendEquipment.value}.${trendTag.value}`,
+                                data: values,
+                                borderColor: '#3b82f6',
+                                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                                fill: true,
+                                tension: 0.4
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: { legend: { display: false } },
+                            scales: {
+                                x: { display: false },
+                                y: { grid: { color: '#374151' } }
+                            }
+                        }
+                    });
+                };
+
+                const exportCSV = () => {
+                    window.open(`${API_URL}/api/export/csv`, '_blank');
+                };
+
+                const clearHistory = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/history`, { method: 'DELETE' });
+                        if (res.ok) {
+                            notify('Historique supprimé');
+                            showClearModal.value = false;
+                            await fetchStatus();
+                            await queryHistory();
+                        }
+                    } catch (e) {
+                        notify('Erreur', 'error');
+                    }
+                };
+
+                const connectWebSocket = () => {
+                    ws = new WebSocket(`ws://localhost:8002/ws`);
+                    ws.onopen = () => { wsConnected.value = true; };
+                    ws.onclose = () => { wsConnected.value = false; };
+                    ws.onmessage = (event) => {
+                        const data = JSON.parse(event.data);
+                        if (data.type === 'live_data') {
+                            liveData.value = data.data;
+                        }
+                    };
+                };
+
+                const formatValue = (value) => {
+                    if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+                    if (typeof value === 'number') return value.toFixed(2);
+                    return String(value);
+                };
+
+                const getValueClass = (value) => {
+                    if (value === 'True' || value === true) return 'text-green-400';
+                    if (value === 'False' || value === false) return 'text-red-400';
+                    if (!isNaN(parseFloat(value))) return 'text-blue-400';
+                    return 'text-gray-300';
+                };
+
+                const formatTimestamp = (ts) => {
+                    return new Date(ts).toLocaleString('fr-FR');
+                };
+
+                onMounted(async () => {
+                    await fetchStatus();
+                    await fetchEquipments();
+                    await queryHistory();
+                    if (status.value.running) {
+                        connectWebSocket();
+                    }
+                    refreshInterval = setInterval(async () => {
+                        await fetchStatus();
+                        await fetchEquipments();
+                        if (trendEquipment.value && trendTag.value) {
+                            await loadTrend();
+                        }
+                    }, 5000);
+                    lucide.createIcons();
+                });
+
+                onUnmounted(() => {
+                    if (ws) ws.close();
+                    if (refreshInterval) clearInterval(refreshInterval);
+                    if (chart) chart.destroy();
+                });
+
+                return {
+                    status, config, liveData, historyData, equipments,
+                    notifications, wsConnected, showClearModal,
+                    queryEquipment, queryLimit, trendEquipment, trendTag,
+                    connect, disconnect, startCollection, stopCollection,
+                    queryHistory, loadTrend, exportCSV, clearHistory,
+                    formatValue, getValueClass, formatTimestamp
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

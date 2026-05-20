@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Serveur OPC UA - Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+    <div id="app">
+        <!-- Header -->
+        <header class="bg-gray-800 border-b border-gray-700 px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center">
+                        <i data-lucide="server" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold">Serveur OPC UA</h1>
+                        <p class="text-sm text-gray-400">Dashboard de gestion</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <span :class="status.running ? 'bg-green-500' : 'bg-red-500'" 
+                          class="px-3 py-1 rounded-full text-sm font-medium flex items-center gap-2">
+                        <span :class="status.running ? 'pulse' : ''" class="w-2 h-2 bg-white rounded-full"></span>
+                        {{ status.running ? 'En ligne' : 'Hors ligne' }}
+                    </span>
+                </div>
+            </div>
+        </header>
+
+        <main class="p-6">
+            <!-- Contrôles serveur -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+                <!-- État du serveur -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="activity" class="w-5 h-5 text-blue-400"></i>
+                        État du Serveur
+                    </h2>
+                    <div class="space-y-3">
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Endpoint</span>
+                            <span class="text-sm font-mono bg-gray-700 px-2 py-1 rounded">{{ status.endpoint }}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Namespaces</span>
+                            <span>{{ status.namespaces?.length || 0 }}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Nodes</span>
+                            <span>{{ status.nodes_count || 0 }}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Uptime</span>
+                            <span>{{ uptime }}</span>
+                        </div>
+                    </div>
+                    <div class="mt-6 flex gap-3">
+                        <button @click="startServer" :disabled="status.running"
+                                class="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 disabled:cursor-not-allowed px-4 py-2 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                            <i data-lucide="play" class="w-4 h-4"></i>
+                            Démarrer
+                        </button>
+                        <button @click="stopServer" :disabled="!status.running"
+                                class="flex-1 bg-red-600 hover:bg-red-700 disabled:bg-gray-600 disabled:cursor-not-allowed px-4 py-2 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                            <i data-lucide="square" class="w-4 h-4"></i>
+                            Arrêter
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Configuration -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="settings" class="w-5 h-5 text-purple-400"></i>
+                        Configuration
+                    </h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">Nom du serveur</label>
+                            <input v-model="config.server_name" type="text" 
+                                   class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">Intervalle MAJ (ms)</label>
+                            <input v-model.number="config.update_interval" type="number" 
+                                   class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">Politique de sécurité</label>
+                            <select v-model="config.security_policy" 
+                                    class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500">
+                                <option value="NoSecurity">Aucune</option>
+                                <option value="Basic256">Basic256</option>
+                                <option value="Basic256Sha256">Basic256Sha256</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button @click="updateConfig" 
+                            class="mt-4 w-full bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded-lg font-medium transition">
+                        Appliquer
+                    </button>
+                </div>
+
+                <!-- Statistiques -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="bar-chart-3" class="w-5 h-5 text-green-400"></i>
+                        Statistiques
+                    </h2>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-gray-700 rounded-lg p-4 text-center">
+                            <div class="text-3xl font-bold text-blue-400">{{ Object.keys(nodes).length }}</div>
+                            <div class="text-sm text-gray-400">Namespaces</div>
+                        </div>
+                        <div class="bg-gray-700 rounded-lg p-4 text-center">
+                            <div class="text-3xl font-bold text-green-400">{{ totalNodes }}</div>
+                            <div class="text-sm text-gray-400">Nodes</div>
+                        </div>
+                        <div class="bg-gray-700 rounded-lg p-4 text-center">
+                            <div class="text-3xl font-bold text-purple-400">{{ status.clients_connected || 0 }}</div>
+                            <div class="text-sm text-gray-400">Clients</div>
+                        </div>
+                        <div class="bg-gray-700 rounded-lg p-4 text-center">
+                            <div class="text-3xl font-bold text-yellow-400">{{ wsConnected ? '●' : '○' }}</div>
+                            <div class="text-sm text-gray-400">WebSocket</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Namespaces et Nodes -->
+            <div class="bg-gray-800 rounded-xl border border-gray-700">
+                <div class="px-6 py-4 border-b border-gray-700">
+                    <h2 class="text-lg font-semibold flex items-center gap-2">
+                        <i data-lucide="folder-tree" class="w-5 h-5 text-yellow-400"></i>
+                        Namespaces & Nodes
+                    </h2>
+                </div>
+                <div class="p-6">
+                    <!-- Tabs -->
+                    <div class="flex gap-2 mb-6 overflow-x-auto">
+                        <button v-for="(_, ns) in nodes" :key="ns"
+                                @click="selectedNamespace = ns"
+                                :class="selectedNamespace === ns ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'"
+                                class="px-4 py-2 rounded-lg font-medium transition whitespace-nowrap">
+                            {{ ns }}
+                        </button>
+                    </div>
+
+                    <!-- Nodes table -->
+                    <div v-if="selectedNamespace && nodes[selectedNamespace]" class="overflow-x-auto">
+                        <table class="w-full">
+                            <thead>
+                                <tr class="text-left text-gray-400 border-b border-gray-700">
+                                    <th class="pb-3 pr-4">Node</th>
+                                    <th class="pb-3 pr-4">Type</th>
+                                    <th class="pb-3 pr-4">Valeur</th>
+                                    <th class="pb-3">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="node in nodes[selectedNamespace]" :key="node.name" 
+                                    class="border-b border-gray-700/50 hover:bg-gray-700/30">
+                                    <td class="py-3 pr-4">
+                                        <span class="font-mono text-blue-300">{{ node.name }}</span>
+                                    </td>
+                                    <td class="py-3 pr-4">
+                                        <span class="text-sm bg-gray-700 px-2 py-1 rounded">{{ node.type }}</span>
+                                    </td>
+                                    <td class="py-3 pr-4">
+                                        <span :class="getValueClass(node.value)">{{ formatValue(node.value) }}</span>
+                                    </td>
+                                    <td class="py-3">
+                                        <button @click="editNode(selectedNamespace, node)"
+                                                class="bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded text-sm transition">
+                                            Modifier
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div v-else class="text-center text-gray-400 py-8">
+                        Sélectionnez un namespace pour voir les nodes
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal édition -->
+            <div v-if="editingNode" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+                <div class="bg-gray-800 rounded-xl p-6 w-full max-w-md border border-gray-700">
+                    <h3 class="text-lg font-semibold mb-4">Modifier {{ editingNode.name }}</h3>
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">Namespace</label>
+                            <input :value="editingNamespace" disabled 
+                                   class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-gray-400">
+                        </div>
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">Nouvelle valeur</label>
+                            <input v-model="newValue" type="text" 
+                                   class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500">
+                        </div>
+                    </div>
+                    <div class="mt-6 flex gap-3">
+                        <button @click="editingNode = null" 
+                                class="flex-1 bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded-lg font-medium transition">
+                            Annuler
+                        </button>
+                        <button @click="saveNodeValue" 
+                                class="flex-1 bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-medium transition">
+                            Enregistrer
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Notifications -->
+        <div class="fixed bottom-4 right-4 space-y-2">
+            <div v-for="(notif, index) in notifications" :key="index"
+                 :class="notif.type === 'error' ? 'bg-red-600' : 'bg-green-600'"
+                 class="px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-pulse">
+                <i :data-lucide="notif.type === 'error' ? 'alert-circle' : 'check-circle'" class="w-5 h-5"></i>
+                {{ notif.message }}
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8001';
+
+        const { createApp, ref, computed, onMounted, onUnmounted, watch } = Vue;
+
+        createApp({
+            setup() {
+                const status = ref({});
+                const nodes = ref({});
+                const config = ref({
+                    server_name: 'Serveur Simulation OPC UA',
+                    update_interval: 1000,
+                    security_policy: 'NoSecurity'
+                });
+                const selectedNamespace = ref('');
+                const editingNode = ref(null);
+                const editingNamespace = ref('');
+                const newValue = ref('');
+                const notifications = ref([]);
+                const wsConnected = ref(false);
+                let ws = null;
+                let uptimeInterval = null;
+                const uptime = ref('--:--:--');
+
+                const totalNodes = computed(() => {
+                    return Object.values(nodes.value).reduce((acc, ns) => acc + (ns?.length || 0), 0);
+                });
+
+                const notify = (message, type = 'success') => {
+                    notifications.value.push({ message, type });
+                    setTimeout(() => notifications.value.shift(), 3000);
+                };
+
+                const fetchStatus = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/status`);
+                        status.value = await res.json();
+                        if (status.value.config) {
+                            config.value = { ...config.value, ...status.value.config };
+                        }
+                    } catch (e) {
+                        console.error('Erreur fetch status:', e);
+                    }
+                };
+
+                const fetchNodes = async () => {
+                    if (!status.value.running) return;
+                    try {
+                        const res = await fetch(`${API_URL}/api/nodes`);
+                        nodes.value = await res.json();
+                        if (!selectedNamespace.value && Object.keys(nodes.value).length > 0) {
+                            selectedNamespace.value = Object.keys(nodes.value)[0];
+                        }
+                    } catch (e) {
+                        console.error('Erreur fetch nodes:', e);
+                    }
+                };
+
+                const startServer = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/server/start`, { method: 'POST' });
+                        if (res.ok) {
+                            notify('Serveur démarré');
+                            await fetchStatus();
+                            await fetchNodes();
+                            connectWebSocket();
+                        } else {
+                            const err = await res.json();
+                            notify(err.detail, 'error');
+                        }
+                    } catch (e) {
+                        notify('Erreur de connexion', 'error');
+                    }
+                };
+
+                const stopServer = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/server/stop`, { method: 'POST' });
+                        if (res.ok) {
+                            notify('Serveur arrêté');
+                            await fetchStatus();
+                            nodes.value = {};
+                        } else {
+                            const err = await res.json();
+                            notify(err.detail, 'error');
+                        }
+                    } catch (e) {
+                        notify('Erreur de connexion', 'error');
+                    }
+                };
+
+                const updateConfig = async () => {
+                    try {
+                        const res = await fetch(`${API_URL}/api/config`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(config.value)
+                        });
+                        if (res.ok) {
+                            notify('Configuration mise à jour');
+                        }
+                    } catch (e) {
+                        notify('Erreur de mise à jour', 'error');
+                    }
+                };
+
+                const editNode = (namespace, node) => {
+                    editingNamespace.value = namespace;
+                    editingNode.value = node;
+                    newValue.value = String(node.value);
+                };
+
+                const saveNodeValue = async () => {
+                    try {
+                        let value = newValue.value;
+                        if (editingNode.value.type === 'bool') {
+                            value = value.toLowerCase() === 'true';
+                        } else if (editingNode.value.type === 'int') {
+                            value = parseInt(value);
+                        } else if (editingNode.value.type === 'float') {
+                            value = parseFloat(value);
+                        }
+
+                        const res = await fetch(`${API_URL}/api/nodes/${editingNamespace.value}/${editingNode.value.name}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                namespace: editingNamespace.value,
+                                node_name: editingNode.value.name,
+                                value: value
+                            })
+                        });
+                        if (res.ok) {
+                            notify('Valeur mise à jour');
+                            editingNode.value = null;
+                            await fetchNodes();
+                        }
+                    } catch (e) {
+                        notify('Erreur de mise à jour', 'error');
+                    }
+                };
+
+                const connectWebSocket = () => {
+                    ws = new WebSocket(`ws://localhost:8001/ws`);
+                    ws.onopen = () => { wsConnected.value = true; };
+                    ws.onclose = () => { wsConnected.value = false; };
+                    ws.onmessage = (event) => {
+                        const data = JSON.parse(event.data);
+                        if (data.type === 'nodes_update') {
+                            for (const [ns, nsNodes] of Object.entries(data.data)) {
+                                if (nodes.value[ns]) {
+                                    nodes.value[ns] = nodes.value[ns].map(node => ({
+                                        ...node,
+                                        value: nsNodes[node.name] ?? node.value
+                                    }));
+                                }
+                            }
+                        }
+                    };
+                };
+
+                const formatValue = (value) => {
+                    if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+                    if (typeof value === 'number') return value.toFixed(2);
+                    return String(value);
+                };
+
+                const getValueClass = (value) => {
+                    if (typeof value === 'boolean') return value ? 'text-green-400' : 'text-red-400';
+                    if (typeof value === 'number') return 'text-blue-400';
+                    return 'text-gray-300';
+                };
+
+                const updateUptime = () => {
+                    if (status.value.start_time) {
+                        const start = new Date(status.value.start_time);
+                        const diff = Math.floor((Date.now() - start) / 1000);
+                        const h = Math.floor(diff / 3600).toString().padStart(2, '0');
+                        const m = Math.floor((diff % 3600) / 60).toString().padStart(2, '0');
+                        const s = (diff % 60).toString().padStart(2, '0');
+                        uptime.value = `${h}:${m}:${s}`;
+                    } else {
+                        uptime.value = '--:--:--';
+                    }
+                };
+
+                onMounted(async () => {
+                    await fetchStatus();
+                    if (status.value.running) {
+                        await fetchNodes();
+                        connectWebSocket();
+                    }
+                    uptimeInterval = setInterval(updateUptime, 1000);
+                    lucide.createIcons();
+                });
+
+                onUnmounted(() => {
+                    if (ws) ws.close();
+                    if (uptimeInterval) clearInterval(uptimeInterval);
+                });
+
+                watch(nodes, () => {
+                    setTimeout(() => lucide.createIcons(), 100);
+                }, { deep: true });
+
+                return {
+                    status, nodes, config, selectedNamespace,
+                    editingNode, editingNamespace, newValue,
+                    notifications, wsConnected, uptime, totalNodes,
+                    startServer, stopServer, updateConfig,
+                    editNode, saveNodeValue, formatValue, getValueClass
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

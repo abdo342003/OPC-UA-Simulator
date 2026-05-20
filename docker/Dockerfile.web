@@ -1,0 +1,26 @@
+# Dockerfile for Web Dashboards
+ARG APP_ROOT=Serveur OPC UA
+ARG WEB_APP=web_app
+ARG PORT=8001
+
+FROM python:3.11-slim as builder
+WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential gcc g++ && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install --user --no-cache-dir -r requirements.txt
+
+FROM python:3.11-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /root/.local /root/.local
+COPY . .
+
+ARG APP_ROOT
+ARG WEB_APP
+ARG PORT
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/root/.local/bin:$PATH APP_ROOT=$APP_ROOT WEB_APP=$WEB_APP PORT=$PORT
+
+EXPOSE $PORT
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 CMD python -c "import socket; socket.create_connection(('localhost', int('${PORT}')), timeout=5)" || exit 1
+
+CMD /bin/sh -c 'cd "${APP_ROOT}/${WEB_APP}/backend" && python main.py --host 0.0.0.0 --port ${PORT}'

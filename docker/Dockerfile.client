@@ -1,0 +1,19 @@
+# Dockerfile for OPC UA Client Simulators
+ARG CLIENT=client_plc.py
+
+FROM python:3.11-slim as builder
+WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential gcc g++ && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install --user --no-cache-dir -r requirements.txt
+
+FROM python:3.11-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /root/.local /root/.local
+COPY . .
+
+ARG CLIENT
+ENV CLIENT=$CLIENT PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/root/.local/bin:$PATH
+
+CMD ["sh", "-c", "cd 'Controleur OPC UA' && python \"${CLIENT}\""]
